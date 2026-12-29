@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ppsd"
+description = "Quick noise level plots (PPSD) from waveform files and StationXML"
+readme = "README.md"
+requires-python = ">=3.9"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [{ name = "Chad Trabant" }]
+dependencies = ["obspy>=1.5.2", "numpy", "matplotlib>=3.9"]
+dynamic = ["version"]
+
+[project.scripts]
+ppsd = "ppsd:main"
+compare-ppsd = "compare_ppsd:main"
+
+[tool.setuptools]
+py-modules = ["ppsd", "compare_ppsd"]
+
+[tool.setuptools.dynamic]
+version = { attr = "ppsd.__version__" }

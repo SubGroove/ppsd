@@ -1,11 +1,13 @@
 # Changelog
 
-Changes to `ppsd.py` and `compare-ppsd.py`, newest first. Versions follow [Semantic Versioning](https://semver.org/).
+Changes to `ppsd` and `compare-ppsd`, newest first. Versions follow [Semantic Versioning](https://semver.org/).
 
 ## 1.1.0 - 2026-12-29
 
-- Add `compare-ppsd.py`, which plots the differences between two files saved with `--save-npz`
+- Add `compare-ppsd`, which plots the differences between two files saved with `--save-npz`
 - Save the PSD of each window with `--save-npz`, as the array `psds`
+- Add `pyproject.toml`, so that `pip install` installs the commands `ppsd` and `compare-ppsd`
+- Remove `requirements.txt`; the dependencies are now in `pyproject.toml`
 
 ## 1.0.0 - 2026-12-29
 

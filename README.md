@@ -1,6 +1,6 @@
 # Quick noise level plots (PPSD)
 
-`ppsd.py` is a quick tool for plotting noise levels. It computes a probabilistic power spectral density (PPSD) for each channel in one or more waveform files, using the responses in one or more StationXML files.
+`ppsd` is a quick tool for plotting noise levels. It computes a probabilistic power spectral density (PPSD) for each channel in one or more waveform files, using the responses in one or more StationXML files.
 
 It uses the [ObsPy `PPSD` class](https://docs.obspy.org/packages/autogen/obspy.signal.spectral_estimation.PPSD.html), which is based on the method of [McNamara and Buland (2004)](https://doi.org/10.1785/012003001). See [References](#references).
 
@@ -10,29 +10,31 @@ If you need a more complex tool, see [ObsPy](https://docs.obspy.org/packages/aut
 
 Requires Python 3.9 or later, NumPy, Matplotlib 3.9 or later, and [ObsPy](https://www.obspy.org/). Tested with ObsPy 1.5.2.
 
-To install the dependencies in a virtual environment:
+To install the `ppsd` and `compare-ppsd` commands, with their dependencies, in a virtual environment:
 
     python3 -m venv venv
     source venv/bin/activate
-    python -m pip install -r requirements.txt
+    python -m pip install git+https://github.com/SubGroove/ppsd.git
 
-On Windows, activate it with `venv\Scripts\activate` instead. Activate the environment in each new terminal before running the script.
+On Windows, activate it with `venv\Scripts\activate` instead. Activate the environment in each new terminal before running the commands.
+
+To install from a copy of the repository instead, run `python -m pip install .` in its directory. Add `-e` before the `.` for changes to the scripts to take effect without reinstalling.
 
 ## Usage
 
 This opens each plot in a window:
 
-    python ppsd.py data.mseed2 station.xml
+    ppsd data.mseed2 station.xml
 
 Give any number of waveform and StationXML files, in any order, with at least one of each. XML files are recognized by their content, not their names, and all others are read as waveforms:
 
-    python ppsd.py day1.mseed2 day2.mseed2 day3.mseed2 station1.xml station2.xml
+    ppsd day1.mseed2 day2.mseed2 day3.mseed2 station1.xml station2.xml
 
 Data for the same channel is combined into one PPSD, whichever files it is in. Run the script separately for files that share a channel ID but should not be mixed, such as data recorded at different sites. If several StationXML files describe the same channel and time, the first one given is used, with a warning. If any file cannot be read, the script stops.
 
 To save the plot and the numbers instead:
 
-    python ppsd.py data.mseed2 station.xml --save-plot ppsd.png --save-npz ppsd.npz
+    ppsd data.mseed2 station.xml --save-plot ppsd.png --save-npz ppsd.npz
 
 If more than one channel is processed, the channel ID is added to each output name, such as `ppsd.XX.STA.00.SHZ.png`. Channels that are missing from the StationXML, or do not record ground motion (such as pressure), are skipped with a warning. If a channel fails, the others are still processed and the exit status is 1.
 
@@ -61,17 +63,17 @@ The channel ID in the StationXML must match the data, including the location cod
 
 ## Comparing two PPSDs
 
-`compare-ppsd.py` plots the differences between two files saved with `--save-npz`, such as the same channel before and after a change, two sensors side by side, or two sites:
+`compare-ppsd` plots the differences between two files saved with `--save-npz`, such as the same channel before and after a change, two sensors side by side, or two sites:
 
-    python ppsd.py before.mseed2 station.xml --save-npz before.npz
-    python ppsd.py after.mseed2 station.xml --save-npz after.npz
-    python compare-ppsd.py before.npz after.npz --save-plot difference.png
+    ppsd before.mseed2 station.xml --save-npz before.npz
+    ppsd after.mseed2 station.xml --save-npz after.npz
+    compare-ppsd before.npz after.npz --save-plot difference.png
 
 All differences are the second file (B) minus the first (A), so positive values in dB mean that B is noisier. The plot has both PPSDs, their median and 10th to 90th percentiles, the differences between those percentiles in dB, and the difference in probability at each period and power. The median difference at a few periods is also printed.
 
 - `--labels A B`: names to use in the plot, instead of the channel IDs or file names
-- `--common-times`: compare only the windows that are in both files. The dB panel and the printed summary then show the median difference between windows at the same times, and the panel shows their 10th to 90th percentile range. Use this for sensors running at the same time, so that changes in the noise over time do not affect the result. Windows are paired if they start within 15 minutes of each other. This needs files saved by `ppsd.py` 1.1.0 or later.
-- `--save-plot PATH`, `--show`, `--version`: as for `ppsd.py`
+- `--common-times`: compare only the windows that are in both files. The dB panel and the printed summary then show the median difference between windows at the same times, and the panel shows their 10th to 90th percentile range. Use this for sensors running at the same time, so that changes in the noise over time do not affect the result. Windows are paired if they start within 15 minutes of each other. This needs files saved by `ppsd` 1.1.0 or later.
+- `--save-plot PATH`, `--show`, `--version`: as for `ppsd`
 
 The channels can have different sampling rates, but only periods in both files are compared. In that case, do not rely on differences at periods over about 150 seconds, which are hatched in the plot: they can be wrong by several dB, because few spectral values are averaged there.
 

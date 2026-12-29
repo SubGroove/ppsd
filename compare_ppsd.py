@@ -14,9 +14,9 @@
 # limitations under the License.
 #
 # Copyright 2026 Chad Trabant (https://orcid.org/0000-0002-6184-3568)
-"""Compare two PPSDs saved by ppsd.py, and plot the differences.
+"""Compare two PPSDs saved by ppsd, and plot the differences.
 
-Takes two NPZ files made with ppsd.py --save-npz, A and B. They can hold any two
+Takes two NPZ files made with ppsd --save-npz, A and B. They can hold any two
 channels, such as the same one before and after a change, two sensors side by side,
 or two sites. All differences are B minus A, so positive values in dB mean that B is
 noisier. The plots are shown in a window unless an output file is requested:
@@ -37,7 +37,7 @@ Method:
   nearest period in B, at most 1/16 octave away. Only periods in both files are
   compared.
 - Percentiles are calculated from the PSD of each window if both files have them, as
-  those from ppsd.py 1.1.0 or later do. Otherwise they are interpolated within the
+  those from ppsd 1.1.0 or later do. Otherwise they are interpolated within the
   1 dB bins of the histograms.
 - Percentiles beyond the range of the power bins, -200 to -50 dB, are left out. So are
   such values when comparing windows, because they come from dead or faulty channels.
@@ -51,7 +51,7 @@ Limitations:
   and which ones depends on the sampling rate. If the rates differ, the comparison can
   show differences of several dB there that are not real. The plot marks these periods.
 
-Requires ppsd.py in the same directory, and its requirements.
+Requires the ppsd module, which is installed with this script, and its requirements.
 """
 
 import argparse
@@ -105,7 +105,7 @@ class SavedPPSD:
     period_edges: np.ndarray  # (P+1,)
     db_edges: np.ndarray  # (D+1,)
     times: np.ndarray  # (W,)
-    psds: Optional[np.ndarray]  # (W, P), not in files from ppsd.py 1.0.0
+    psds: Optional[np.ndarray]  # (W, P), not in files from ppsd 1.0.0
 
     @property
     def probability(self):
@@ -145,7 +145,7 @@ def parse_args():
         "--common-times",
         action="store_true",
         help="compare only the windows that are in both files, and show the median "
-        "and range of their differences; needs files from ppsd.py 1.1.0 or later",
+        "and range of their differences; needs files from ppsd 1.1.0 or later",
     )
     parser.add_argument(
         "--save-plot",
@@ -162,14 +162,14 @@ def parse_args():
 
 
 def load_ppsd(path):
-    """Read and check an NPZ file from ppsd.py"""
+    """Read and check an NPZ file from ppsd"""
     names = ("histogram", "period_centers", "period_edges", "db_edges", "times")
     try:
         with np.load(path, allow_pickle=False) as data:
             missing = [name for name in (*names, "channel_id") if name not in data]
             if missing:
                 raise PPSDError(
-                    f"{path} is not from ppsd.py --save-npz, it has no "
+                    f"{path} is not from ppsd --save-npz, it has no "
                     f"{', '.join(missing)}"
                 )
             histogram, periods, period_edges, db_edges, times = (
@@ -246,7 +246,7 @@ def match_times(a, b, common_times):
             if ppsd.psds is None:
                 raise PPSDError(
                     f"--common-times needs the PSD of each window, which {ppsd.path} "
-                    "does not have; make it again with ppsd.py 1.1.0 or later"
+                    "does not have; make it again with ppsd 1.1.0 or later"
                 )
         if not len(index_a):
             raise PPSDError(
@@ -267,7 +267,7 @@ def match_times(a, b, common_times):
             message += "; --common-times compares only those windows"
             if old:
                 message += (
-                    f", but first make {' and '.join(old)} again with ppsd.py 1.1.0 "
+                    f", but first make {' and '.join(old)} again with ppsd 1.1.0 "
                     "or later"
                 )
         print(f"Warning: {message}", file=sys.stderr)

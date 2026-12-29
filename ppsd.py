@@ -136,7 +136,7 @@ arrays in each NPZ file, for P period bins, D dB bins and W windows:
   channel_id      ()      network.station.location.channel
 
 The first and last dB bins also count values beyond the range of the bins, which
-psds holds as they are. Use compare-ppsd.py to compare two of these files.
+psds holds as they are. Use compare-ppsd to compare two of these files.
 """
 
 
