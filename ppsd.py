@@ -30,6 +30,11 @@ If more than one channel is processed, the channel ID is added to the names of
 output files: noise.png becomes noise.IU.ANMO.00.BHZ.png. Use --sid to process
 only one channel, which keeps the names as given.
 
+NPZ files saved with --save-npz can be given instead, to plot them again without the
+waveforms. Each file gets its own plot, whose time coverage shows only the windows
+used. If several files are for the same channel, the name of each input file is added
+to the names of the plots instead of the channel ID.
+
 Method:
 
 The calculation and plot are done by the PPSD class of ObsPy, which follows
@@ -80,7 +85,10 @@ import glob
 import re
 import sys
 import warnings
+import zipfile
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Optional
 
 import matplotlib
 import matplotlib.pyplot as plt
@@ -88,10 +96,13 @@ import numpy as np
 from matplotlib.backend_bases import FigureCanvasBase
 from matplotlib.backends import BackendFilter, backend_registry
 from matplotlib.patches import Patch
+from matplotlib.ticker import FormatStrFormatter
 from obspy import Inventory, Stream, read, read_inventory
+from obspy.imaging.cm import obspy_sequential
 from obspy.signal import PPSD
+from obspy.signal.spectral_estimation import get_nhnm, get_nlnm
 
-__version__ = "1.1.0"
+__version__ = "1.2.0"
 
 FIGURE_SIZE = (12.8, 9.6)  # inches, twice Matplotlib's default
 
@@ -111,6 +122,8 @@ COVERAGE_COLORS = [
     ("0.6", "Bottom: windows excluded"),
     ("w", "Top: no data, bottom: no window"),
 ]
+# NPZ files do not record the data, gaps or excluded windows
+SAVED_COVERAGE_COLORS = [("b", "Windows used"), ("w", "No window used")]
 
 MIN_COVERAGE = 0.9  # smallest fraction of real data in a window with filled gaps
 
@@ -136,7 +149,8 @@ arrays in each NPZ file, for P period bins, D dB bins and W windows:
   channel_id      ()      network.station.location.channel
 
 The first and last dB bins also count values beyond the range of the bins, which
-psds holds as they are. Use compare-ppsd to compare two of these files.
+psds holds as they are. Give these files to ppsd to plot them again, or to
+compare-ppsd to compare two of them.
 """
 
 
@@ -146,6 +160,36 @@ class PPSDError(Exception):
 
 class NotMotionError(PPSDError):
     """A channel to skip because it does not record ground motion"""
+
+
+@dataclass
+class SavedPPSD:
+    """The contents of an NPZ file, with P periods, D dB bins and W windows"""
+
+    path: Path
+    channel_id: str
+    histogram: np.ndarray  # (P, D)
+    periods: np.ndarray  # (P,)
+    period_edges: np.ndarray  # (P+1,)
+    db_edges: np.ndarray  # (D+1,)
+    times: np.ndarray  # (W,)
+    psds: Optional[np.ndarray]  # (W, P), not in files from ppsd 1.0.0
+
+    @property
+    def probability(self):
+        """Percentage of windows in each bin"""
+        return 100 * self.histogram / len(self.times)
+
+    def psds_within(self, outside):
+        """Get the PSDs, with values beyond the range of the dB bins replaced"""
+        within = (self.psds > self.db_edges[0]) & (self.psds <= self.db_edges[-1])
+        return np.where(within, self.psds.astype(np.float64), outside)
+
+    def describe(self):
+        """Summarize the windows and the time they cover"""
+        start = np.datetime_as_string(self.times[0], unit="m")
+        end = np.datetime_as_string(self.times[-1] + np.timedelta64(1, "h"), unit="m")
+        return f"{len(self.times)} windows, {start} to {end}"
 
 
 class InterpolatedStream(Stream):
@@ -207,7 +251,8 @@ def parse_args():
         type=Path,
         metavar="FILE",
         help="waveform files, such as miniSEED 2, and StationXML files with the "
-        "channel responses; at least one of each, in any order",
+        "channel responses, at least one of each, in any order; or only NPZ files "
+        "from --save-npz, to plot them again",
     )
     parser.add_argument(
         "--sid",
@@ -324,23 +369,47 @@ def is_xml(path):
     return text.lstrip().startswith("<")
 
 
-def classify_files(paths):
-    """Split the input files into waveforms and metadata, requiring both
+def is_npz(path):
+    """Detect NPZ files, which are ZIP files of NumPy arrays
 
-    Repeated files are dropped.
+    ObsPy can read waveforms in ZIP files, so those are not enough on their own.
     """
-    waveforms, metadata = [], []
+    with open(path, "rb") as file:
+        if file.read(4) != b"PK\x03\x04":
+            return False
+    try:
+        with zipfile.ZipFile(path) as archive:
+            return any(name.endswith(".npy") for name in archive.namelist())
+    except zipfile.BadZipFile:  # damaged, so the name is the only clue
+        return path.suffix.lower() == ".npz"
+
+
+def classify_files(paths):
+    """Split the input files into waveforms, metadata and saved NPZ files
+
+    Requires waveforms and metadata, or only NPZ files. Repeated files are dropped.
+    """
+    waveforms, metadata, saved = [], [], []
     seen = set()
     for path in paths:
         if path.resolve() in seen:
             continue
         seen.add(path.resolve())
-        (metadata if is_xml(path) else waveforms).append(path)
+        if is_npz(path):
+            saved.append(path)
+        else:
+            (metadata if is_xml(path) else waveforms).append(path)
+    if saved:
+        if waveforms or metadata:
+            raise PPSDError(
+                "NPZ files cannot be combined with waveform or StationXML files"
+            )
+        return waveforms, metadata, saved
     if not waveforms:
         raise PPSDError("no waveform files given, all the files are XML")
     if not metadata:
         raise PPSDError("no StationXML files given, none of the files are XML")
-    return waveforms, metadata
+    return waveforms, metadata, saved
 
 
 def read_waveform(path):
@@ -685,11 +754,52 @@ def save_npz(ppsd, usable, path):
         )
 
 
-def add_coverage_legend(figure):
+def load_ppsd(path):
+    """Read and check an NPZ file from ppsd"""
+    names = ("histogram", "period_centers", "period_edges", "db_edges", "times")
+    try:
+        with np.load(path, allow_pickle=False) as data:
+            missing = [name for name in (*names, "channel_id") if name not in data]
+            if missing:
+                raise PPSDError(
+                    f"{path} is not from ppsd --save-npz, it has no "
+                    f"{', '.join(missing)}"
+                )
+            histogram, periods, period_edges, db_edges, times = (
+                data[name] for name in names
+            )
+            channel_id = str(data["channel_id"])
+            psds = data["psds"] if "psds" in data else None
+    except (PPSDError, OSError):
+        raise
+    except Exception as err:  # NumPy raises many types for files that are not NPZ
+        raise PPSDError(f"cannot read {path}, it is not a valid NPZ file") from err
+
+    shape = (len(periods), len(db_edges) - 1) if periods.ndim and db_edges.ndim else ()
+    if (
+        histogram.shape != shape
+        or len(periods) < 2
+        or period_edges.shape != (len(periods) + 1,)
+        or times.ndim != 1
+        or times.dtype.kind != "M"
+        or (psds is not None and psds.shape != (len(times), len(periods)))
+    ):
+        raise PPSDError(f"the arrays in {path} do not have the expected shapes")
+    if not len(times):
+        raise PPSDError(f"{path} contains no windows")
+    if (histogram.sum(axis=1) != len(times)).any():
+        raise PPSDError(f"the histogram in {path} does not match its window times")
+
+    return SavedPPSD(
+        path, channel_id, histogram, periods, period_edges, db_edges, times, psds
+    )
+
+
+def add_coverage_legend(figure, colors=COVERAGE_COLORS):
     """Explain the colors of the time coverage panel, below it"""
     handles = [
         Patch(facecolor=color, edgecolor="0.3", linewidth=0.5, label=label)
-        for color, label in COVERAGE_COLORS
+        for color, label in colors
     ]
     figure.legend(
         handles=handles,
@@ -733,13 +843,100 @@ def process_channel(stream, inventory, args, show):
             plt.close(figure)
 
 
+def draw_saved(saved):
+    """Draw a PPSD from an NPZ file, in the style of ObsPy's PPSD.plot()"""
+    figure = plt.figure(figsize=FIGURE_SIZE)
+    axes = figure.add_axes([0.12, 0.3, 0.90, 0.6])
+    mesh = axes.pcolormesh(
+        saved.period_edges,
+        saved.db_edges,
+        saved.probability.T,
+        cmap=obspy_sequential,
+        vmin=0,
+        vmax=30,
+        zorder=-1,
+    )
+    figure.colorbar(mesh, ax=axes, label="[%]")
+    for periods, power in (get_nhnm(), get_nlnm()):
+        axes.plot(periods, power, color="0.4", linewidth=2, zorder=10)
+    axes.set_xscale("log")
+    axes.set_xlim(0.01, 179)
+    axes.set_ylim(saved.db_edges[0], saved.db_edges[-1])
+    axes.xaxis.set_major_formatter(FormatStrFormatter("%g"))
+    axes.grid(True, which="both")
+    axes.set_xlabel("Period [s]")
+    axes.set_ylabel("Amplitude [$m^2/s^4/Hz$] [dB]")
+    times = np.sort(saved.times)
+    first, last = np.datetime_as_string(times[[0, -1]], unit="D")
+    axes.set_title(f"{saved.channel_id}   {first} -- {last}  ({len(times)} segments)")
+
+    coverage = figure.add_axes([0.15, 0.17, 0.7, 0.04])
+    coverage.set_yticks([])
+    # Join overlapping windows, which would otherwise be thousands of shapes
+    window = np.timedelta64(1, "h")
+    breaks = np.flatnonzero(np.diff(times) > window) + 1
+    for block in np.split(times, breaks):
+        coverage.axvspan(block[0], block[-1] + window, facecolor="b", linewidth=0)
+    coverage.xaxis_date()
+    coverage.autoscale_view()
+    plt.setp(coverage.get_xticklabels(), rotation=30, ha="right")
+    add_coverage_legend(figure, SAVED_COVERAGE_COLORS)
+    return figure
+
+
+def plot_saved(paths, args, show):
+    """Plot each NPZ file"""
+    if args.save_npz:
+        raise PPSDError("--save-npz cannot be used with NPZ files as input")
+    if args.fill_gaps:
+        raise PPSDError("--fill-gaps cannot be used with NPZ files, it needs waveforms")
+
+    files = [load_ppsd(path) for path in paths]
+    if args.sid:
+        selected = [saved for saved in files if saved.channel_id == args.sid]
+        if not selected:
+            channel_ids = dict.fromkeys(saved.channel_id for saved in files)
+            raise PPSDError(
+                f"the NPZ files have no data for {args.sid}; "
+                f"they have: {', '.join(channel_ids)}"
+            )
+        files = selected
+
+    outputs = [args.save_plot] * len(files)
+    if args.save_plot and len(files) > 1:
+        names = [saved.channel_id for saved in files]
+        if len(set(names)) < len(names):
+            names = [saved.path.stem for saved in files]
+        outputs = [channel_path(args.save_plot, name) for name in names]
+        if len(set(outputs)) < len(outputs):
+            raise PPSDError(
+                "NPZ files for the same channel need different names, to name the plots"
+            )
+        for output in outputs:
+            check_outputs(argparse.Namespace(**{**vars(args), "save_plot": output}))
+
+    for saved, output in zip(files, outputs):
+        print(f"{saved.channel_id}: {saved.describe()}")
+        figure = draw_saved(saved)
+        if output:
+            figure.savefig(output)
+            print(f"Saved {output}")
+        if not show:
+            plt.close(figure)
+    if show:
+        plt.show()
+
+
 def run(args):
     """Process each channel, returning the number that failed"""
     show = args.show or not (args.save_plot or args.save_npz)
     check_outputs(args)
     select_backend(show)
 
-    waveforms, metadata = classify_files(args.files)
+    waveforms, metadata, saved = classify_files(args.files)
+    if saved:
+        plot_saved(saved, args, show)
+        return 0
     channels = read_waveforms(waveforms)
     if args.sid:
         if args.sid not in channels:

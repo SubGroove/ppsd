@@ -47,7 +47,7 @@ If more than one channel is processed, the channel ID is added to each output na
 - `--zero-fill`: fill with zeros instead of interpolating with `--fill-gaps`. This distorts the result more if the data has an offset.
 - `--version`: print the version
 
-To compare two of the saved NPZ files, see [Comparing two PPSDs](#comparing-two-ppsds).
+To plot saved NPZ files again, see [Plotting saved PPSDs](#plotting-saved-ppsds). To compare two of them, see [Comparing two PPSDs](#comparing-two-ppsds).
 
 Choosing `--max-gap`: keep it to 2 seconds or less if periods over 10 seconds matter. In simulations of a broadband sensor with the global noise models, typical errors at those periods were about 0.1 dB for 1 second gaps, up to 0.7 dB for 2 seconds and up to 4 dB for 5 seconds. Periods of 5 seconds and shorter stayed within about 0.6 dB even for 60 second gaps. Short-period sensors, such as geophones, are more sensitive: do not rely on filled windows for periods over 20 seconds.
 
@@ -60,6 +60,16 @@ The panel at the bottom of the plot shows time coverage, in two rows:
 - White: no data (top) or no window (bottom), such as where a gap leaves less than an hour of continuous data
 
 The channel ID in the StationXML must match the data, including the location code. ObsPy 1.5.2 cannot read miniSEED 3, so convert such files to miniSEED 2 first. In these examples, the `.mseed2` files are miniSEED 2.
+
+## Plotting saved PPSDs
+
+Give `ppsd` files saved with `--save-npz`, instead of waveforms and StationXML, to plot them again:
+
+    ppsd ppsd.npz --save-plot ppsd.png
+
+The plot is the same, except that the time coverage panel shows only the windows used, because the files do not record the data, gaps or excluded windows.
+
+Each file gets its own plot. With more than one, the channel ID is added to each output name, or the name of the input file if several are for the same channel. NPZ files cannot be combined with waveform or StationXML files, and `--save-npz` and `--fill-gaps` do not apply to them. Files from any version of `ppsd` work.
 
 ## Comparing two PPSDs
 

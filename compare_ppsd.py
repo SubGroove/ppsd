@@ -68,7 +68,7 @@ from matplotlib.colors import LinearSegmentedColormap
 from matplotlib.ticker import FuncFormatter
 from obspy.signal.spectral_estimation import get_nhnm, get_nlnm
 
-from ppsd import PPSDError, __version__, check_outputs, select_backend
+from ppsd import PPSDError, __version__, check_outputs, load_ppsd, select_backend
 
 FIGURE_SIZE = (12.8, 12.8)  # inches, when saving
 WINDOW_SIZE = (12.8, 9.6)  # inches, when showing, to fit on more screens
@@ -92,36 +92,6 @@ PROBABILITY_COLORS = LinearSegmentedColormap.from_list(
 DIFFERENCE_COLORS = LinearSegmentedColormap.from_list(
     "difference", ["#0e3d7e", "#338ced", "#efefef", "#ec4647", "#8a1720"]
 )
-
-
-@dataclass
-class SavedPPSD:
-    """The contents of an NPZ file, with P periods, D dB bins and W windows"""
-
-    path: Path
-    channel_id: str
-    histogram: np.ndarray  # (P, D)
-    periods: np.ndarray  # (P,)
-    period_edges: np.ndarray  # (P+1,)
-    db_edges: np.ndarray  # (D+1,)
-    times: np.ndarray  # (W,)
-    psds: Optional[np.ndarray]  # (W, P), not in files from ppsd 1.0.0
-
-    @property
-    def probability(self):
-        """Percentage of windows in each bin"""
-        return 100 * self.histogram / len(self.times)
-
-    def psds_within(self, outside):
-        """Get the PSDs, with values beyond the range of the dB bins replaced"""
-        within = (self.psds > self.db_edges[0]) & (self.psds <= self.db_edges[-1])
-        return np.where(within, self.psds.astype(np.float64), outside)
-
-    def describe(self):
-        """Summarize the windows and the time they cover"""
-        start = np.datetime_as_string(self.times[0], unit="m")
-        end = np.datetime_as_string(self.times[-1] + np.timedelta64(1, "h"), unit="m")
-        return f"{len(self.times)} windows, {start} to {end}"
 
 
 def parse_args():
@@ -159,47 +129,6 @@ def parse_args():
         help="show the plot window even when saving",
     )
     return parser.parse_args()
-
-
-def load_ppsd(path):
-    """Read and check an NPZ file from ppsd"""
-    names = ("histogram", "period_centers", "period_edges", "db_edges", "times")
-    try:
-        with np.load(path, allow_pickle=False) as data:
-            missing = [name for name in (*names, "channel_id") if name not in data]
-            if missing:
-                raise PPSDError(
-                    f"{path} is not from ppsd --save-npz, it has no "
-                    f"{', '.join(missing)}"
-                )
-            histogram, periods, period_edges, db_edges, times = (
-                data[name] for name in names
-            )
-            channel_id = str(data["channel_id"])
-            psds = data["psds"] if "psds" in data else None
-    except (PPSDError, OSError):
-        raise
-    except Exception as err:  # NumPy raises many types for files that are not NPZ
-        raise PPSDError(f"cannot read {path}, it is not a valid NPZ file") from err
-
-    shape = (len(periods), len(db_edges) - 1) if periods.ndim and db_edges.ndim else ()
-    if (
-        histogram.shape != shape
-        or len(periods) < 2
-        or period_edges.shape != (len(periods) + 1,)
-        or times.ndim != 1
-        or times.dtype.kind != "M"
-        or (psds is not None and psds.shape != (len(times), len(periods)))
-    ):
-        raise PPSDError(f"the arrays in {path} do not have the expected shapes")
-    if not len(times):
-        raise PPSDError(f"{path} contains no windows")
-    if (histogram.sum(axis=1) != len(times)).any():
-        raise PPSDError(f"the histogram in {path} does not match its window times")
-
-    return SavedPPSD(
-        path, channel_id, histogram, periods, period_edges, db_edges, times, psds
-    )
 
 
 def nearest(times, others, prefer_later):
