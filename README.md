@@ -4,6 +4,10 @@
 
 It uses the [ObsPy `PPSD` class](https://docs.obspy.org/packages/autogen/obspy.signal.spectral_estimation.PPSD.html), which is based on the method of [McNamara and Buland (2004)](https://doi.org/10.1785/012003001). See [References](#references).
 
+For example, this is the PPSD of the vertical channel of station UW.OSQM for most of December 2026. The gray lines are the Peterson (1993) high and low noise models:
+
+![PPSD of UW.OSQM..HHZ, with noise models and a time coverage panel](docs/UW_OSQM__H_H_Z.png)
+
 If you need a more complex tool, see [ObsPy](https://docs.obspy.org/packages/autogen/obspy.signal.spectral_estimation.PPSD.html), to use the `PPSD` class in your own code, or the [EarthScope Noise Toolkit](https://github.com/iris-edu/noise-toolkit), a set of scripts for computing and storing PSDs, microseism energy and polarization.
 
 ## Requirements and setup
@@ -80,6 +84,10 @@ Each file gets its own plot. With more than one, the channel ID is added to each
     compare-ppsd before.npz after.npz --save-plot difference.png
 
 All differences are the second file (B) minus the first (A), so positive values in dB mean that B is noisier. The plot has both PPSDs, their median and 10th to 90th percentiles, the differences between those percentiles in dB, and the difference in probability at each period and power. The median difference at a few periods is also printed.
+
+This example compares the two horizontal channels of station UW.OSQM, east (A) and north (B). The north channel is noisier at periods over about 20 seconds:
+
+![Comparison of the PPSDs of UW.OSQM..HHE and UW.OSQM..HHN](docs/UW_OSQM__H_H_EN-compare.png)
 
 - `--labels A B`: names to use in the plot, instead of the channel IDs or file names
 - `--common-times`: compare only the windows that are in both files. The dB panel and the printed summary then show the median difference between windows at the same times, and the panel shows their 10th to 90th percentile range. Use this for sensors running at the same time, so that changes in the noise over time do not affect the result. Windows are paired if they start within 15 minutes of each other. This needs files saved by `ppsd` 1.1.0 or later.
