@@ -1,6 +1,11 @@
 # Changelog
 
-Changes to `ppsd.py`, newest first. Versions follow [Semantic Versioning](https://semver.org/).
+Changes to `ppsd.py` and `compare-ppsd.py`, newest first. Versions follow [Semantic Versioning](https://semver.org/).
+
+## 1.1.0 - 2026-12-29
+
+- Add `compare-ppsd.py`, which plots the differences between two files saved with `--save-npz`
+- Save the PSD of each window with `--save-npz`, as the array `psds`
 
 ## 1.0.0 - 2026-12-29
 

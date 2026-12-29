@@ -45,6 +45,8 @@ If more than one channel is processed, the channel ID is added to each output na
 - `--zero-fill`: fill with zeros instead of interpolating with `--fill-gaps`. This distorts the result more if the data has an offset.
 - `--version`: print the version
 
+To compare two of the saved NPZ files, see [Comparing two PPSDs](#comparing-two-ppsds).
+
 Choosing `--max-gap`: keep it to 2 seconds or less if periods over 10 seconds matter. In simulations of a broadband sensor with the global noise models, typical errors at those periods were about 0.1 dB for 1 second gaps, up to 0.7 dB for 2 seconds and up to 4 dB for 5 seconds. Periods of 5 seconds and shorter stayed within about 0.6 dB even for 60 second gaps. Short-period sensors, such as geophones, are more sensitive: do not rely on filled windows for periods over 20 seconds.
 
 The panel at the bottom of the plot shows time coverage, in two rows:
@@ -56,6 +58,22 @@ The panel at the bottom of the plot shows time coverage, in two rows:
 - White: no data (top) or no window (bottom), such as where a gap leaves less than an hour of continuous data
 
 The channel ID in the StationXML must match the data, including the location code. ObsPy 1.5.2 cannot read miniSEED 3, so convert such files to miniSEED 2 first. In these examples, the `.mseed2` files are miniSEED 2.
+
+## Comparing two PPSDs
+
+`compare-ppsd.py` plots the differences between two files saved with `--save-npz`, such as the same channel before and after a change, two sensors side by side, or two sites:
+
+    python ppsd.py before.mseed2 station.xml --save-npz before.npz
+    python ppsd.py after.mseed2 station.xml --save-npz after.npz
+    python compare-ppsd.py before.npz after.npz --save-plot difference.png
+
+All differences are the second file (B) minus the first (A), so positive values in dB mean that B is noisier. The plot has both PPSDs, their median and 10th to 90th percentiles, the differences between those percentiles in dB, and the difference in probability at each period and power. The median difference at a few periods is also printed.
+
+- `--labels A B`: names to use in the plot, instead of the channel IDs or file names
+- `--common-times`: compare only the windows that are in both files. The dB panel and the printed summary then show the median difference between windows at the same times, and the panel shows their 10th to 90th percentile range. Use this for sensors running at the same time, so that changes in the noise over time do not affect the result. Windows are paired if they start within 15 minutes of each other. This needs files saved by `ppsd.py` 1.1.0 or later.
+- `--save-plot PATH`, `--show`, `--version`: as for `ppsd.py`
+
+The channels can have different sampling rates, but only periods in both files are compared. In that case, do not rely on differences at periods over about 150 seconds, which are hatched in the plot: they can be wrong by several dB, because few spectral values are averaged there.
 
 ## References
 

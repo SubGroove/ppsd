@@ -19,10 +19,6 @@
 A PPSD shows how often each level of ground motion noise occurs at each period.
 It is used to judge the noise at a site and the performance of a station.
 
-This is a quick tool for common cases. If you need a more complex one, see ObsPy,
-https://docs.obspy.org, or the EarthScope Noise Toolkit,
-https://github.com/iris-edu/noise-toolkit.
-
 Reads any number of waveform files, and StationXML files holding the instrument
 responses, in any order. XML files are recognized by their content. Each channel
 gets its own PPSD, combining its data from all the files. Channels that are not in
@@ -70,6 +66,10 @@ Limitations:
 - Earthquakes and other signals are not removed, and count as noise.
 - All the waveform files are read into memory together.
 
+This is a quick tool for common cases. If you need a more complex one, see ObsPy,
+https://docs.obspy.org, or the EarthScope Noise Toolkit,
+https://github.com/iris-edu/noise-toolkit.
+
 Requires ObsPy, NumPy and Matplotlib 3.9 or later. Tested with ObsPy 1.5.2, which
 cannot read miniSEED 3.
 """
@@ -91,7 +91,7 @@ from matplotlib.patches import Patch
 from obspy import Inventory, Stream, read, read_inventory
 from obspy.signal import PPSD
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 FIGURE_SIZE = (12.8, 9.6)  # inches, twice Matplotlib's default
 
@@ -132,9 +132,11 @@ arrays in each NPZ file, for P period bins, D dB bins and W windows:
   db_centers      (D,)    power bin centers, dB relative to 1 (m/s^2)^2/Hz
   db_edges        (D+1,)  power bin edges, same units
   times           (W,)    window start times, UTC datetime64[ns]
+  psds            (W, P)  power in each window, same units as the power bins
   channel_id      ()      network.station.location.channel
 
-The first and last dB bins also count values beyond the range of the bins.
+The first and last dB bins also count values beyond the range of the bins, which
+psds holds as they are. Use compare-ppsd.py to compare two of these files.
 """
 
 
@@ -605,7 +607,10 @@ def group_segments(stream, max_gap, zero_fill):
 
 
 def compute_ppsd(stream, inventory, fill_gaps, max_gap, zero_fill):
-    """Compute the PPSD and its histogram, requiring at least one window"""
+    """Compute the PPSD and its histogram, requiring at least one window
+
+    Returned with a boolean array of the windows counted in the histogram.
+    """
     channel_id = stream[0].id
     if len({trace.data.dtype for trace in stream}) > 1:
         for trace in stream:  # ObsPy cannot merge different types
@@ -658,11 +663,11 @@ def compute_ppsd(stream, inventory, fill_gaps, max_gap, zero_fill):
         print(f"Warning: {channel_id}: {note}", file=sys.stderr)
 
     ppsd.calculate_histogram(callback=lambda _: usable)
-    return ppsd
+    return ppsd, usable
 
 
-def save_npz(ppsd, path):
-    """Save the histogram, its axes and the window times"""
+def save_npz(ppsd, usable, path):
+    """Save the histogram, its axes, and the times and PSDs of the usable windows"""
     times = np.array([time.ns for time in ppsd.current_times_used], dtype="int64")
     # An open file keeps NumPy from appending .npz to the requested name
     with open(path, "wb") as output:
@@ -675,6 +680,7 @@ def save_npz(ppsd, path):
             db_centers=np.asarray(ppsd.db_bin_centers),
             db_edges=np.asarray(ppsd.db_bin_edges),
             times=times.astype("datetime64[ns]"),
+            psds=np.array(ppsd.psd_values, dtype=np.float32)[usable],
             channel_id=np.array(ppsd.id),
         )
 
@@ -701,7 +707,7 @@ def process_channel(stream, inventory, args, show):
     channel_id = stream[0].id
     check_sampling_rate(stream)
     check_metadata(inventory, channel_id)
-    ppsd = compute_ppsd(
+    ppsd, usable = compute_ppsd(
         stream, inventory, args.fill_gaps, args.max_gap, args.zero_fill
     )
 
@@ -712,7 +718,7 @@ def process_channel(stream, inventory, args, show):
     )
 
     if args.save_npz:
-        save_npz(ppsd, args.save_npz)
+        save_npz(ppsd, usable, args.save_npz)
         print(f"Saved {args.save_npz}")
 
     if args.save_plot or show:
